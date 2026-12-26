@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core"]
+members = ["crates/core", "crates/chromium"]
 
 [workspace.package]
 version = "3.0.0"

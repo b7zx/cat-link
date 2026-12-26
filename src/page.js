@@ -495,11 +495,11 @@
     f(slot, at, width, height, time) { feed(+slot, +at, +width, +height, +time); },
     fast(text) { if (line && line.fast.readyState === "open" && line.fast.bufferedAmount < 65536) line.fast.send(text); },
     sound: play,
-    share(id, password, kbps, width, height, fps) {
+    share(id, password, kbps, width, height, fps, ...more) {
       share(+width, +height, +fps, +kbps);
-      meet("share", ["push=" + id, "password=" + password, "screenshare", "nosettings", "nohangupbutton", "maxviewers=3", "outboundaudiobitrate=6", "lowlatency"]);
+      meet("share", ["push=" + id, "password=" + password, "screenshare", "nosettings", "nohangupbutton", "maxviewers=3", "outboundaudiobitrate=6", "lowlatency", ...more]);
     },
-    visit(id, password) { meet("visit", ["view=" + id, "password=" + password, "novideo", "noaudio", "nocontrols", "transparent", "lowlatency"]); },
+    visit(id, password, ...more) { meet("visit", ["view=" + id, "password=" + password, "novideo", "noaudio", "nocontrols", "transparent", "lowlatency", ...more]); },
     stop() { hangUp(); leave(); unshare(); picture.srcObject = sound.srcObject = null; picture.hidden = true; },
     send(uuid, text) { ask({ sendData: { catlink: text }, type: want ? "pcs" : "rpcs", UUID: uuid }); },
     kick(uuid) { setTimeout(ask, 400, { catlink: "kick", uuid }); },

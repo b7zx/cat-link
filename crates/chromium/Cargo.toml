@@ -1,0 +1,15 @@
+[package]
+name = "catlink-chromium"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.23"
+command-fds = "0.3"
+serde_json = "1"
+tempfile = "3"
+
+[dev-dependencies]
+catlink-core = { path = "../core" }
