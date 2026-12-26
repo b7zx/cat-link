@@ -68,6 +68,17 @@
   listen("blur", front);
   addEventListener("load", front);
 
+  // How often this screen shows a new picture. The host can send as many when it knows.
+  function count(last, gaps) {
+    requestAnimationFrame(now => {
+      if (last) gaps.push(now - last);
+      if (gaps.length < 90) return count(now, gaps);
+      const usual = [...gaps].sort((a, b) => a - b)[45], even = gaps.filter(g => Math.abs(g - usual) < usual * .2);
+      tell("screen", Math.round(1000 * even.length / even.reduce((a, b) => a + b, 0)));
+    });
+  }
+  addEventListener("load", () => count(0, []));
+
   function key(e, down) {
     stop(e);
     if (on) tell("key", e.code, down ? 1 : 0);

@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const HIDDEN: Options = Options { hidden: true, hands: false, sends: false };
+const HIDDEN: Options = Options { hidden: true, hands: false, sends: false, screen: None };
 
 fn ready(events: &Receiver<Event>) {
     assert_eq!(events.recv_timeout(Duration::from_secs(20)), Ok(Event::Ready));

@@ -78,6 +78,8 @@ pub struct Visit {
     tries: u32,
     ticks: u32,
     stats: HashMap<String, String>,
+    /// How many pictures a second this screen shows, if known. A host that sends without a limit goes by it.
+    screen: Option<u32>,
     ticked: f64,
     since: f64,
     heard: f64,
@@ -129,6 +131,7 @@ impl Visit {
             tries: 0,
             ticks: 0,
             stats: HashMap::new(),
+            screen: None,
             ticked: 0.0,
             since: 0.0,
             heard: 0.0,
@@ -248,6 +251,21 @@ impl Visit {
                 self.stats = parts[1..].iter().filter_map(|p| p.split_once('=')).map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
                 if self.now() - self.told >= 4500.0 {
                     self.told = self.now();
+                    let part = |k: &str| self.stats.get(k).map_or("?", |v| v.as_str());
+                    let text = format!(
+                        "video: {} {} fps, dropped {}, {} kb/s, {} ms inside of which decoding {}, ping {}, lost {}, {}, {}",
+                        part("size"),
+                        part("fps"),
+                        part("dropped"),
+                        part("kbps"),
+                        part("inside"),
+                        part("cost"),
+                        self.ping,
+                        part("lost"),
+                        part("codec"),
+                        part("coder"),
+                    );
+                    self.log(text);
                     self.say(&format!("far {}", codec::to64(&message.as_bytes()["stats\t".len()..])));
                 }
                 if matches!(self.scene, "free" | "aside" | "away") {
@@ -257,6 +275,10 @@ impl Visit {
             // Whether the picture is really on this screen can't be checked here.
             ["seen", most, average, cells] if sketch_fits(most, average, cells) => {
                 self.say(&format!("seen {most} {average} {cells} covered"));
+            }
+            ["screen", rate] => {
+                self.screen = rate.parse().ok().filter(|r| (30..=1000).contains(r));
+                self.log(format!("screen: {} pictures a second", self.screen.unwrap_or(0)));
             }
             ["do", what] => self.act(what),
             ["note", ..] => self.mention(&format!("page: {}", &message["note\t".len()..])),
@@ -342,7 +364,9 @@ impl Visit {
                     self.full = true;
                     self.events.push(Event::Full(true));
                 }
-                let about = format!("Cat Link {}, {}", crate::VERSION, std::env::consts::OS);
+                // Version 2.3 looks for the number before "Hz".
+                let screen = self.screen.map_or(String::new(), |r| format!(", screen {r} Hz"));
+                let about = format!("Cat Link {}, {}{screen}", crate::VERSION, std::env::consts::OS);
                 self.say(&format!("about {}", codec::to64(about.as_bytes())));
                 self.update();
             }
@@ -721,6 +745,16 @@ mod tests {
         fn did(&mut self) -> Vec<String> {
             mem::take(&mut self.host.pilot.did)
         }
+    }
+
+    #[test]
+    fn the_host_hears_how_fast_the_screen_is() {
+        let mut t = Table::new();
+        t.friend.from_page("screen\t165");
+        t.friend.from_page("screen\tfast");
+        assert_eq!(t.friend.screen, None);
+        t.friend.from_page("screen\t165");
+        assert_eq!(t.friend.screen, Some(165));
     }
 
     #[test]

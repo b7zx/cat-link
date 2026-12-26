@@ -79,6 +79,8 @@ pub struct Options {
     pub hands: bool,
     /// For sending a picture. See `Browser::feed`.
     pub sends: bool,
+    /// Which way to the screen on Linux: `x11` or `wayland`. None lets the browser choose.
+    pub screen: Option<&'static str>,
 }
 
 /// Whether this network keeps VDO.Ninja's usual server out of reach, so its other one is needed.
@@ -138,12 +140,19 @@ impl Browser {
         let mut command = Command::new(program);
         command.args(SWITCHES).arg(format!("--user-data-dir={}", profile.0.display()));
         let door = options.sends.then(|| Door::open(ORIGIN)).transpose().map_err(Error::Start)?;
+        if let Some(screen) = options.screen {
+            command.arg(format!("--ozone-platform={screen}"));
+        }
         if options.sends {
             command.arg(SENDING);
         }
         // For trying it where the browser needs more, such as Proton. Never in a released program.
         #[cfg(debug_assertions)]
         command.args(std::env::var("CATLINK_BROWSER_SWITCHES").iter().flat_map(|s| s.split(' ')));
+        #[cfg(debug_assertions)]
+        if !options.hidden {
+            command.args(std::env::var("CATLINK_WINDOW_SWITCHES").iter().flat_map(|s| s.split(' ')));
+        }
         if options.hidden {
             command.arg("--headless=new");
         }

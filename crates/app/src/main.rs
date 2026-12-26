@@ -39,13 +39,15 @@ fn main() {
         }
     };
     let name = std::env::args().nth(2).unwrap_or("Friend".into());
+    // To compare both ways to the screen on Linux.
+    let screen = ["x11", "wayland"].into_iter().find(|s| std::env::args().nth_back(0).as_deref() == Some(*s));
     let fallback = needs_fallback();
     if fallback {
         log("VDO.Ninja's usual server doesn't answer here, using its other one");
     }
     let host = practice.then(|| Practice::start(invite.clone(), fallback)).transpose();
     let way = host.and_then(|host| {
-        let way = play::run(&name, invite, fallback, Options::default(), log, |_, _| {})?;
+        let way = play::run(&name, invite, fallback, Options { screen, ..Options::default() }, log, |_, _| {})?;
         if let Some(host) = &host {
             let seen = host.seen.lock().unwrap();
             let count = |what: &str| seen.iter().filter(|s| s.starts_with(what)).count();

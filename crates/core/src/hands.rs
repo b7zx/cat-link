@@ -4,8 +4,8 @@ use crate::{input::Reins, keymap, session::Inputs};
 use std::collections::HashSet;
 
 /// Milliseconds between messages: after a press, and for plain movement.
-const GAP: f64 = 2.0;
-const MOTION_GAP: f64 = 4.0;
+const GAP: f64 = 1.0;
+const MOTION_GAP: f64 = 2.0;
 const AGAIN: f64 = 8.0;
 const AGAIN_MOST: f64 = 40.0;
 const IDLE: f64 = 100.0;
