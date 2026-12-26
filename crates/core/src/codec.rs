@@ -1,17 +1,79 @@
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
-use unicode_general_category::{GeneralCategory as Kind, get_general_category};
 
 pub(crate) type HmacSha256 = Hmac<Sha256>;
 
+const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/// Base64 for links, without padding.
 pub fn to64(bytes: &[u8]) -> String {
-    URL_SAFE_NO_PAD.encode(bytes)
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for part in bytes.chunks(3) {
+        let n = part.iter().fold(0u32, |n, b| n << 8 | u32::from(*b)) << (8 * (3 - part.len()));
+        for i in 0..=part.len() {
+            text.push(LETTERS[(n >> (18 - 6 * i) & 63) as usize].into());
+        }
+    }
+    text
 }
 
+/// Every text has exactly one way to write it; all others are refused.
 pub fn from64(text: &str) -> Option<Vec<u8>> {
-    URL_SAFE_NO_PAD.decode(text).ok()
+    let mut bytes = Vec::with_capacity(text.len() / 4 * 3 + 2);
+    for part in text.as_bytes().chunks(4) {
+        if part.len() == 1 {
+            return None;
+        }
+        let mut n = 0u32;
+        for i in 0..4 {
+            let value = match part.get(i) {
+                None => 0,
+                Some(c @ b'A'..=b'Z') => c - b'A',
+                Some(c @ b'a'..=b'z') => c - b'a' + 26,
+                Some(c @ b'0'..=b'9') => c - b'0' + 52,
+                Some(b'-') => 62,
+                Some(b'_') => 63,
+                Some(_) => return None,
+            };
+            n = n << 6 | u32::from(value);
+        }
+        let three = n.to_be_bytes();
+        let (now, rest) = three[1..].split_at(part.len() - 1);
+        if rest.iter().any(|b| *b != 0) {
+            return None;
+        }
+        bytes.extend(now);
+    }
+    Some(bytes)
 }
+
+/// Unicode's format, private use, and line and paragraph separator characters, first and last of each run.
+const HIDDEN: &[(char, char)] = &[
+    ('\u{ad}', '\u{ad}'),
+    ('\u{600}', '\u{605}'),
+    ('\u{61c}', '\u{61c}'),
+    ('\u{6dd}', '\u{6dd}'),
+    ('\u{70f}', '\u{70f}'),
+    ('\u{890}', '\u{891}'),
+    ('\u{8e2}', '\u{8e2}'),
+    ('\u{180e}', '\u{180e}'),
+    ('\u{200b}', '\u{200f}'),
+    ('\u{2028}', '\u{202e}'),
+    ('\u{2060}', '\u{2064}'),
+    ('\u{2066}', '\u{206f}'),
+    ('\u{e000}', '\u{f8ff}'),
+    ('\u{feff}', '\u{feff}'),
+    ('\u{fff9}', '\u{fffb}'),
+    ('\u{110bd}', '\u{110bd}'),
+    ('\u{110cd}', '\u{110cd}'),
+    ('\u{13430}', '\u{1343f}'),
+    ('\u{1bca0}', '\u{1bca3}'),
+    ('\u{1d173}', '\u{1d17a}'),
+    ('\u{e0001}', '\u{e0001}'),
+    ('\u{e0020}', '\u{e007f}'),
+    ('\u{f0000}', '\u{ffffd}'),
+    ('\u{100000}', '\u{10fffd}'),
+];
 
 /// Text from the other PC, decoded and made safe to show.
 pub fn words(encoded: &str, most: usize) -> String {
@@ -20,9 +82,7 @@ pub fn words(encoded: &str, most: usize) -> String {
 
 /// Drops invisible characters and cuts the text to `most` characters.
 pub fn clean(raw: &str, most: usize) -> String {
-    let hidden = |c: &char| {
-        matches!(get_general_category(*c), Kind::Control | Kind::Format | Kind::PrivateUse | Kind::LineSeparator | Kind::ParagraphSeparator)
-    };
+    let hidden = |c: &char| c.is_control() || HIDDEN.iter().any(|(first, last)| (first..=last).contains(&c));
     raw.chars().filter(|c| !hidden(c)).take(most).collect::<String>().trim().to_owned()
 }
 
@@ -43,6 +103,13 @@ pub(crate) fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).expect("the system has no random numbers");
     bytes
+}
+
+pub const TOKEN_LENGTH: usize = 22;
+
+/// A name nobody can guess.
+pub fn token() -> String {
+    to64(&random::<16>())
 }
 
 pub(crate) fn pick(alphabet: &str, count: usize) -> String {
@@ -67,6 +134,25 @@ mod tests {
     fn clean_drops_invisible_characters_and_cuts() {
         assert_eq!(clean(" a\u{202e}b\u{0}\nc\u{200b} ", 24), "abc");
         assert_eq!(clean("żółw 🐈 cat", 6), "żółw 🐈");
+    }
+
+    #[test]
+    fn base64_matches_the_standard() {
+        // From RFC 4648, without padding.
+        for (plain, coded) in
+            [("", ""), ("f", "Zg"), ("fo", "Zm8"), ("foo", "Zm9v"), ("foob", "Zm9vYg"), ("fooba", "Zm9vYmE"), ("foobar", "Zm9vYmFy")]
+        {
+            assert_eq!(to64(plain.as_bytes()), coded);
+            assert_eq!(from64(coded).unwrap(), plain.as_bytes());
+        }
+        assert_eq!(to64(&[0xfb, 0xff, 0xfe]), "-__-");
+        let all: Vec<u8> = (0..=255).collect();
+        for from in 0..4 {
+            assert_eq!(from64(&to64(&all[from..])).unwrap(), all[from..]);
+        }
+        for bad in ["Z", "Zg==", "Zh", "Zm9", "Zm+v", "Zm/v", "Zm 9", "Zm9vZ", "é"] {
+            assert_eq!(from64(bad), None, "{bad}");
+        }
     }
 
     #[test]

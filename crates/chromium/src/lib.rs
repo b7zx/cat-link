@@ -2,8 +2,8 @@
 //! Everything goes through a pipe only the two programs have, so no port is open for others to find.
 #![cfg(target_os = "linux")]
 
-use base64::{Engine, engine::general_purpose::STANDARD};
-use command_fds::{CommandFdExt, FdMapping};
+mod os;
+
 use serde_json::{Value, json};
 use std::{
     env, fmt,
@@ -18,7 +18,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tempfile::TempDir;
 
 const HOST: &str = "https://catlink.invalid/";
 const ORIGIN: &str = "https://catlink.invalid";
@@ -86,6 +85,13 @@ pub fn needs_fallback() -> bool {
     !("wss.vdo.ninja", 443).to_socket_addrs().is_ok_and(|mut all| all.any(reaches))
 }
 
+/// The usual kind of base64, which the browser wants.
+fn base64(bytes: &[u8]) -> String {
+    let mut text = catlink_core::codec::to64(bytes).replace('-', "+").replace('_', "/");
+    text.extend(std::iter::repeat_n('=', (4 - text.len() % 4) % 4));
+    text
+}
+
 /// Sends commands. Failures show up as a page that never gets ready.
 struct Wire {
     pipe: PipeWriter,
@@ -117,27 +123,22 @@ pub struct Browser {
     wire: Arc<Mutex<Wire>>,
     shared: Arc<Shared>,
     child: Child,
-    _profile: TempDir,
+    _profile: os::Folder,
 }
 
 impl Browser {
     pub fn open(options: Options) -> Result<(Self, Receiver<Event>), Error> {
         let program = find().ok_or(Error::Missing)?;
-        let profile = tempfile::Builder::new().prefix("catlink-").tempdir().map_err(Error::Start)?;
+        let profile = os::Folder::create().map_err(Error::Start)?;
         let (their_in, our_out) = io::pipe().map_err(Error::Start)?;
         let (our_in, their_out) = io::pipe().map_err(Error::Start)?;
         let mut command = Command::new(program);
-        command.args(SWITCHES).arg(format!("--user-data-dir={}", profile.path().display()));
+        command.args(SWITCHES).arg(format!("--user-data-dir={}", profile.0.display()));
         if options.hidden {
             command.arg("--headless=new");
         }
         command.arg("--app=data:text/html,<title>Cat Link</title>").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        command
-            .fd_mappings(vec![
-                FdMapping { parent_fd: their_in.into(), child_fd: 3 },
-                FdMapping { parent_fd: their_out.into(), child_fd: 4 },
-            ])
-            .map_err(|e| Error::Start(io::Error::other(e)))?;
+        os::pass(&mut command, their_in.into(), their_out.into());
         let child = command.spawn().map_err(Error::Start)?;
         // Holds our copies of the browser's pipe ends, which would hide that it closed.
         drop(command);
@@ -328,7 +329,7 @@ impl Reader {
             self.send(
                 session,
                 "Fetch.fulfillRequest",
-                json!({ "requestId": id, "responseCode": 200, "responseHeaders": headers, "body": STANDARD.encode(body) }),
+                json!({ "requestId": id, "responseCode": 200, "responseHeaders": headers, "body": base64(body) }),
             );
         } else if url.starts_with(VDO) {
             self.send(session, "Fetch.continueRequest", json!({ "requestId": id }));
