@@ -1,0 +1,9 @@
+//! The parts of Cat Link that are the same on every system.
+
+pub mod codec;
+pub mod input;
+pub mod invite;
+pub mod keymap;
+pub mod link;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
