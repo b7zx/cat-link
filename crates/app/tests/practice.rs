@@ -37,6 +37,7 @@ fn input_in_the_window_reaches_the_host() {
         invite,
         fallback,
         Options { hidden: true, ..Options::default() },
+        play::USUAL_KBPS,
         |t| println!("{:>6} ms  {t}", began.elapsed().as_millis()),
         |browser, way| {
             assert!(began.elapsed() < Duration::from_secs(15), "stuck at step {at}, {way:?}");

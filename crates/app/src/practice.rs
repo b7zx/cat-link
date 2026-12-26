@@ -30,6 +30,7 @@ struct Board {
     wheel: (i64, i64),
     clicks: u32,
     captured: bool,
+    busy: bool,
     changed: bool,
 }
 
@@ -51,7 +52,7 @@ impl Board {
     fn script(&self) -> String {
         let state = json!({
             "held": self.held, "x": self.at.0, "y": self.at.1, "sx": self.slid.0, "sy": self.slid.1,
-            "wx": self.wheel.0, "wy": self.wheel.1, "clicks": self.clicks, "captured": self.captured,
+            "wx": self.wheel.0, "wy": self.wheel.1, "clicks": self.clicks, "captured": self.captured, "busy": self.busy,
         });
         format!("catlinkPractice({state})")
     }
@@ -62,6 +63,9 @@ impl Pilot for Board {
         // Repeats come in as more presses.
         if down && code == "KeyM" && !self.held.contains(code) {
             self.captured = !self.captured;
+        }
+        if down && code == "KeyN" && !self.held.contains(code) {
+            self.busy = !self.busy;
         }
         self.set(code.to_owned(), down);
     }
@@ -118,7 +122,7 @@ impl Practice {
             while !stop.load(Relaxed) {
                 match events.recv_timeout(Duration::from_millis(10)) {
                     Ok(chromium::Event::Ready) => {
-                        session.start(invite.clone(), false, Quality { kbps: 40_000, width: WIDTH, height: HEIGHT, fps: 60 });
+                        session.start(invite.clone(), false, Quality { kbps: 80_000, width: WIDTH, height: HEIGHT, fps: 60 });
                         browser.run(include_str!("practice.js"));
                     }
                     Ok(chromium::Event::Said(text)) => session.from_page(&text),

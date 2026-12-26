@@ -12,12 +12,17 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Enough for a sharp picture in 1080p. With 70 megabits, frames took 14 ms longer to arrive in a real game.
+pub const USUAL_KBPS: u32 = 25_000;
+
 /// Plays until it's over. `watch` sees the browser and where things are, a few times a second or more.
 pub fn run(
     name: &str,
     invite: Invite,
     fallback: bool,
     options: Options,
+    // In kilobits a second, 0 for as much as the host wants to send.
+    most: u32,
     mut log: impl FnMut(&str),
     mut watch: impl FnMut(&Browser, Way),
 ) -> Result<Way, Error> {
@@ -30,6 +35,7 @@ pub fn run(
     loop {
         match events.recv_timeout(Duration::from_secs_f64(wait / 1000.0)) {
             Ok(chromium::Event::Ready) => {
+                browser.tell(&format!("limit\t{most}"));
                 visit.open();
                 browser.run("document.hasFocus() && chrome.webview.postMessage('front\\t1')");
             }

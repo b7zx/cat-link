@@ -22,6 +22,11 @@
     pen.fillStyle = "#62c67f";
     pen.fillRect(wrap(frames++ * 6, width + 80) - 80, height - 24, 80, 12);
 
+    // Much detail that keeps changing, as hard to compress as a game in motion.
+    if (state.busy) for (let i = 0; i < 6000; i++) {
+      pen.fillStyle = "hsl(" + (Math.random() * 360 | 0) + " 60% 45%)";
+      pen.fillRect(Math.random() * width, 330 + Math.random() * 350, 6, 6);
+    }
     pen.fillStyle = "#fff";
     pen.font = "700 34px sans-serif";
     pen.fillText("Practice: nothing on this PC is touched", 48, 70);
@@ -31,6 +36,7 @@
       "Clicks: " + state.clicks + "     Wheel: " + state.wy + (state.wx ? " / " + state.wx : ""),
       "Mouse: " + (state.captured ? "captured, moved " + state.sx + ", " + state.sy : "pointing"),
       "M switches the mouse between pointing and captured, like a shooter does",
+      "N makes the picture hard to send, like a game in motion",
       "Ctrl+Shift+F9 releases your mouse and keyboard"
     ];
     rows.forEach((r, i) => pen.fillText(r, 48, 130 + i * 40));

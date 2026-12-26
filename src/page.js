@@ -5,7 +5,7 @@
   const picture = $("picture"), sound = $("sound"), bar = $("bar");
   const CODECS = ["AV1", "VP9", "VP8"], SPARE = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
 
-  let intro = null, servers = [], line = null, want = null, queue = Promise.resolve();
+  let most = 0, intro = null, servers = [], line = null, want = null, queue = Promise.resolve();
 
   const tell = (...parts) => app.postMessage(parts.join("\t"));
   const note = text => tell("note", text);
@@ -96,6 +96,9 @@
     p.degradationPreference = "maintain-resolution";
     await sender.setParameters(p);
   }
+  // Asks the host for less. A frame is only of use once all of it is here, so big ones come late.
+  const modest = sdp => most ? sdp.replace(/(m=video [^]*?c=[^\r\n]*\r\n)/, "$1b=AS:" + most + "\r\n") : sdp;
+
   async function answer(m) {
     const { pc } = connect(m.id);
     pc.ontrack = e => {
@@ -112,7 +115,7 @@
     await pc.setRemoteDescription(m.sdp);
     const made = await pc.createAnswer(), wide = { type: "answer", sdp: stereo(made.sdp) };
     try { await pc.setLocalDescription(wide); } catch { await pc.setLocalDescription(made); }
-    signal({ id: m.id, sdp: pc.localDescription.toJSON() });
+    signal({ id: m.id, sdp: { type: "answer", sdp: modest(pc.localDescription.sdp) } });
   }
   async function hear(m) {
     if (m.sdp && m.sdp.type === "offer") await answer(m);
@@ -504,6 +507,7 @@
       meet("share", ["push=" + id, "password=" + password, "screenshare", "nosettings", "nohangupbutton", "maxviewers=3", "outboundaudiobitrate=6", "lowlatency", ...more]);
     },
     visit(id, password, ...more) { meet("visit", ["view=" + id, "password=" + password, "novideo", "noaudio", "nocontrols", "transparent", "lowlatency", ...more]); },
+    limit(kbps) { most = +kbps || 0; },
     stop() { hangUp(); leave(); unshare(); picture.srcObject = sound.srcObject = null; picture.hidden = true; },
     send(uuid, text) { ask({ sendData: { catlink: text }, type: want ? "pcs" : "rpcs", UUID: uuid }); },
     kick(uuid) { setTimeout(ask, 400, { catlink: "kick", uuid }); },

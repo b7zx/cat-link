@@ -16,6 +16,7 @@ fn how_long_the_friends_side_takes() {
         invite,
         fallback,
         Options { hidden: std::env::var_os("CATLINK_HIDDEN").is_some(), ..Options::default() },
+        play::USUAL_KBPS,
         |t| {
             if t.starts_with("video:") || t.starts_with("screen:") {
                 println!("{t}");

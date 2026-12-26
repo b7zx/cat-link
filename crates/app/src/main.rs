@@ -38,16 +38,23 @@ fn main() {
             exit(2);
         }
     };
-    let name = std::env::args().nth(2).unwrap_or("Friend".into());
-    // To compare both ways to the screen on Linux.
-    let screen = ["x11", "wayland"].into_iter().find(|s| std::env::args().nth_back(0).as_deref() == Some(*s));
+    // In any order: a name, a way to the screen on Linux, and the most megabits a second.
+    let (mut name, mut screen, mut most) = ("Friend".to_owned(), None, play::USUAL_KBPS);
+    for word in std::env::args().skip(2) {
+        match (word.as_str(), word.parse::<u32>()) {
+            ("x11", _) => screen = Some("x11"),
+            ("wayland", _) => screen = Some("wayland"),
+            (_, Ok(megabits)) => most = megabits.min(1000) * 1000,
+            _ => name = word,
+        }
+    }
     let fallback = needs_fallback();
     if fallback {
         log("VDO.Ninja's usual server doesn't answer here, using its other one");
     }
     let host = practice.then(|| Practice::start(invite.clone(), fallback)).transpose();
     let way = host.and_then(|host| {
-        let way = play::run(&name, invite, fallback, Options { screen, ..Options::default() }, log, |_, _| {})?;
+        let way = play::run(&name, invite, fallback, Options { screen, ..Options::default() }, most, log, |_, _| {})?;
         if let Some(host) = &host {
             let seen = host.seen.lock().unwrap();
             let count = |what: &str| seen.iter().filter(|s| s.starts_with(what)).count();
