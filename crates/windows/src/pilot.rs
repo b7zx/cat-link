@@ -397,7 +397,12 @@ mod tests {
     #[ignore = "presses keys and moves the mouse on this PC"]
     fn input_only_reaches_the_shared_program() {
         let window = |title| unsafe {
-            let class = WNDCLASSW { lpfnWndProc: Some(note), lpszClassName: w!("catlink-test"), ..Default::default() };
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(note),
+                lpszClassName: w!("catlink-test"),
+                hCursor: LoadCursorW(None, IDC_ARROW).unwrap(),
+                ..Default::default()
+            };
             RegisterClassW(&class);
             let style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
             CreateWindowExW(WINDOW_EX_STYLE(0), w!("catlink-test"), title, style, 100, 100, 400, 300, None, None, None, None).unwrap()
@@ -412,6 +417,16 @@ mod tests {
         pilot.key("ArrowUp", true);
         pilot.key("KeyW", false);
         assert_eq!(wait(), ["down 11", "down 148", "up 11"]);
+        // Nothing stays pressed. The mouse has its own turn below, as Wine lets go of keys when it moves.
+        pilot.release_all();
+        assert_eq!(wait(), ["up 148"]);
+
+        // A program without a pointer gets movement instead of places.
+        unsafe { SetCursor(None) };
+        assert!(pilot.pointer().hidden);
+        unsafe { SetCursor(Some(LoadCursorW(None, IDC_ARROW).unwrap())) };
+        let shown = pilot.pointer();
+        assert!(!shown.hidden, "{shown:?}");
 
         let middle = 65535 / 2;
         pilot.steer(0, 0, middle, middle);
@@ -419,13 +434,14 @@ mod tests {
         pilot.wheel(0, -120);
         let seen = wait();
         let c = pilot.window.client();
-        assert!(seen[0].starts_with("click ") && seen[1] == "wheel -120" && seen.len() == 2, "{seen:?}");
+        assert!(seen.len() == 2 && seen[0].starts_with("click ") && seen[1] == "wheel -120", "{seen:?}");
         let at: Vec<i32> = seen[0][6..].split(' ').map(|n| n.parse().unwrap()).collect();
         assert!((at[0] - wide(&c) / 2).abs() < 12 && (at[1] - high(&c) / 2).abs() < 30, "{seen:?}");
 
-        // Nothing stays pressed, and nothing gets in once another window is in front.
         pilot.release_all();
-        assert_eq!(wait(), ["up 148", "let go"]);
+        assert_eq!(wait(), ["let go"]);
+
+        // Nothing gets in once another window is in front.
         unsafe { SetForegroundWindow(other) }.unwrap();
         wait();
         assert!(!pilot.ready());

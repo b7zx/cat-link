@@ -191,8 +191,9 @@ mod tests {
 
     fn try_to_enter(door: &Door, path: &str, origin: &str) -> String {
         let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, door.port)).unwrap();
-        write!(stream, "GET /{path} HTTP/1.1\r\nHost: x\r\nOrigin: {origin}\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n")
-            .unwrap();
+        let greeting =
+            format!("GET /{path} HTTP/1.1\r\nHost: x\r\nOrigin: {origin}\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
+        stream.write_all(greeting.as_bytes()).unwrap();
         let mut answer = String::new();
         let _ = BufReader::new(stream).read_line(&mut answer);
         answer
