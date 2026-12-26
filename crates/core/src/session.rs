@@ -108,6 +108,7 @@ pub struct Session<P> {
     old_friend: bool,
     inputs: Inputs,
     size: (u32, u32),
+    fallback: bool,
     ping: u32,
     problem: Option<String>,
 }
@@ -150,6 +151,7 @@ impl<P: Pilot> Session<P> {
             old_friend: false,
             inputs: Inputs::default(),
             size: (0, 0),
+            fallback: false,
             ping: 0,
             problem: None,
         }
@@ -195,6 +197,11 @@ impl<P: Pilot> Session<P> {
         self.friend_link().map_or("", |l| &l.version)
     }
 
+    /// Goes through VDO.Ninja's other server, for networks that block the usual one. Set it before `start`.
+    pub fn set_fallback(&mut self, on: bool) {
+        self.fallback = on;
+    }
+
     fn friend_link(&self) -> Option<&Link> {
         self.links.get(self.friend.as_ref()?)
     }
@@ -232,7 +239,8 @@ impl<P: Pilot> Session<P> {
 
     pub fn start(&mut self, invite: Invite, whole: bool, q: Quality) {
         self.clear();
-        self.page(format!("share\t{}\t{}\t{}\t{}\t{}\t{}", invite.id, invite.vdo_password, q.kbps, q.width, q.height, q.fps));
+        let more = if self.fallback { "\tproxy" } else { "" };
+        self.page(format!("share\t{}\t{}\t{}\t{}\t{}\t{}{more}", invite.id, invite.vdo_password, q.kbps, q.width, q.height, q.fps));
         self.invite = Some(invite);
         self.whole = whole;
         self.size = (q.width, q.height);

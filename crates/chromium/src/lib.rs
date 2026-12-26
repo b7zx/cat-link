@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::{
     env, fmt,
     io::{self, BufRead, BufReader, PipeReader, PipeWriter, Write},
+    net::{TcpStream, ToSocketAddrs},
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{
@@ -70,11 +71,19 @@ impl std::error::Error for Error {}
 pub struct Options {
     /// Without a window. The sharing side needs none, and neither do tests.
     pub hidden: bool,
+    /// Tell what the keyboard and mouse do in the window.
+    pub hands: bool,
 }
 
 pub fn find() -> Option<PathBuf> {
     let folders: Vec<PathBuf> = env::split_paths(&env::var_os("PATH")?).collect();
     NAMES.iter().flat_map(|n| folders.iter().map(move |f| f.join(n))).find(|p| p.is_file())
+}
+
+/// Whether this network keeps VDO.Ninja's usual server out of reach, so its other one is needed.
+pub fn needs_fallback() -> bool {
+    let reaches = |a| TcpStream::connect_timeout(&a, Duration::from_millis(2500)).is_ok();
+    !("wss.vdo.ninja", 443).to_socket_addrs().is_ok_and(|mut all| all.any(reaches))
 }
 
 /// Sends commands. Failures show up as a page that never gets ready.
@@ -136,7 +145,7 @@ impl Browser {
         let wire = Arc::new(Mutex::new(Wire { pipe: our_out, id: 0 }));
         let shared = Arc::new(Shared::default());
         let (tell, events) = mpsc::channel();
-        let reader = Reader { wire: wire.clone(), shared: shared.clone(), tell, page: Vec::new(), shimmed: None };
+        let reader = Reader { wire: wire.clone(), shared: shared.clone(), tell, page: Vec::new(), shimmed: None, hands: options.hands };
         thread::Builder::new().name("browser".into()).spawn(move || reader.run(our_in)).map_err(Error::Start)?;
         {
             let mut wire = wire.lock().unwrap();
@@ -153,9 +162,27 @@ impl Browser {
 
     /// Runs a script in the page.
     pub fn run(&self, script: &str) {
+        self.evaluate(script, false);
+    }
+
+    /// Catches the friend's input in this window. Browsers only allow that, and full screen, right after a click,
+    /// so this counts as one.
+    pub fn hold(&self, on: bool, relative: bool, whole: bool, keys: &[&str]) {
+        self.evaluate(&format!("catlinkHands.hold({on}, {relative}, {whole}, {})", json!(keys)), true);
+    }
+
+    pub fn full(&self, on: bool) {
+        self.evaluate(&format!("catlinkHands.full({on})"), true);
+    }
+
+    fn evaluate(&self, script: &str, clicked: bool) {
         let main = self.shared.main.lock().unwrap().clone();
         if !main.is_empty() {
-            self.wire.lock().unwrap().send(&main, "Runtime.evaluate", json!({ "expression": script, "silent": true }));
+            self.wire.lock().unwrap().send(
+                &main,
+                "Runtime.evaluate",
+                json!({ "expression": script, "silent": true, "userGesture": clicked }),
+            );
         }
     }
 }
@@ -187,6 +214,7 @@ struct Reader {
     page: Vec<i64>,
     /// The page may only load once this command is answered, or it could start without the shim.
     shimmed: Option<u64>,
+    hands: bool,
 }
 
 impl Reader {
@@ -256,7 +284,9 @@ impl Reader {
                 *self.shared.main.lock().unwrap() = session.to_owned();
                 self.send(session, "Runtime.addBinding", json!({ "name": "catlinkSend" }));
                 self.send(session, "Runtime.enable", json!({}));
-                self.shimmed = Some(self.prepare(session, include_str!("shim.js")));
+                self.shimmed = Some(
+                    self.prepare(session, &[include_str!("shim.js"), if self.hands { include_str!("hands.js") } else { "" }].concat()),
+                );
             }
             // The page never opens windows, so this is somebody else's.
             "page" => {

@@ -1,0 +1,20 @@
+[package]
+name = "cat-link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "catlink"
+
+[[bin]]
+name = "cat-link"
+path = "src/main.rs"
+
+[dependencies]
+catlink-core = { path = "../core" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+catlink-chromium = { path = "../chromium" }
+serde_json = "1"

@@ -35,6 +35,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cat-link"
+version = "3.0.0"
+dependencies = [
+ "catlink-chromium",
+ "catlink-core",
+ "serde_json",
+]
+
+[[package]]
 name = "catlink-chromium"
 version = "3.0.0"
 dependencies = [

@@ -145,6 +145,17 @@ pub fn scan(code: &str, whole: bool) -> Option<u16> {
     KEYS.iter().find(|k| k.0 == code).map(|k| k.1).or_else(wide)
 }
 
+/// The same code, if it's a key that can be sent.
+pub fn known(code: &str, whole: bool) -> Option<&'static str> {
+    let wide = || WHOLE_KEYS.iter().find(|k| whole && k.0 == code).map(|k| k.0);
+    KEYS.iter().find(|k| k.0 == code).map(|k| k.0).or_else(wide)
+}
+
+/// Every key that goes to a shared program.
+pub fn codes() -> impl Iterator<Item = &'static str> {
+    KEYS.iter().map(|k| k.0)
+}
+
 pub fn from_scan(scan: u16, whole: bool) -> Option<&'static str> {
     let wide = || WHOLE_KEYS.iter().find(|k| whole && k.1 == scan).map(|k| k.0);
     KEYS.iter().find(|k| k.1 == scan).map(|k| k.0).or_else(wide)
