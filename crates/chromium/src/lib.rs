@@ -141,6 +141,9 @@ impl Browser {
         if options.sends {
             command.arg(SENDING);
         }
+        // For trying it where the browser needs more, such as Proton. Never in a released program.
+        #[cfg(debug_assertions)]
+        command.args(std::env::var("CATLINK_BROWSER_SWITCHES").iter().flat_map(|s| s.split(' ')));
         if options.hidden {
             command.arg("--headless=new");
         }

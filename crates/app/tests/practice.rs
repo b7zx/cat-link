@@ -1,4 +1,4 @@
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 //! Needs Chromium and the internet: `cargo test -- --ignored`
 
 use catlink::{play, practice::Practice};

@@ -1,4 +1,4 @@
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 //! Needs an installed Chromium. The second test also needs the internet: `cargo test -- --ignored`
 
 use catlink_chromium::{Browser, Event, Feed, Options};
