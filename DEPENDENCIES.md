@@ -19,10 +19,13 @@ Every outside crate is code we have to trust and keep updated, so there are as f
 | `pbkdf2` | Makes the key from the invite's password |
 | `getrandom` | Random numbers from the system |
 | `serde_json` | Talks to Chromium |
+| `windows`, `windows-core` | Only on Windows: capture, sound, input and windows. Made by Microsoft from their own descriptions of Windows, so the compiler checks every call. The alternative is writing hundreds of declarations by hand, where one wrong number corrupts memory. |
 
 They bring some smaller crates with them. `cargo tree` shows all of them.
 
-Chromium does the video, sound and connection. It is by far the largest thing we rely on, and it gets its updates from the system.
+On Windows, Cat Link uses Edge, which every PC has, or Chrome. On Linux it uses the installed Chromium, Chrome, Brave, Edge or Vivaldi.
+
+The browser does the video, sound and connection. It is by far the largest thing we rely on, and it gets its own updates.
 
 ## Quantum computers
 

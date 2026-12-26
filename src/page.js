@@ -158,15 +158,19 @@
 
   function feed(slot, at, width, height, time) {
     if (!room || !pipe) return;
-    if (pending < 2 && line && time - last > line.gap) {
-      last = Math.max(time, last + 1);
-      const frame = new VideoFrame(new Uint8Array(room, at, width * height * 3 / 2), { format: "NV12", codedWidth: width, codedHeight: height, timestamp: last, colorSpace: colors });
-      pending++;
-      made++;
-      pipe.write(frame).then(() => pending--, () => { pending--; frame.close(); });
-    }
+    paint(new Uint8Array(room, at, width * height * 3 / 2), width, height, time);
     full[slot] = 0;
   }
+  function paint(data, width, height, time, transfer = []) {
+    if (!pipe || pending >= 2 || !line || time - last <= line.gap) return;
+    last = Math.max(time, last + 1);
+    const frame = new VideoFrame(data, { format: "NV12", codedWidth: width, codedHeight: height, timestamp: last, colorSpace: colors, transfer });
+    pending++;
+    made++;
+    pipe.write(frame).then(() => pending--, () => { pending--; frame.close(); });
+  }
+  // Only where the app hands over whole frames instead of sharing memory.
+  app.addEventListener("frame", f => paint(new Uint8Array(f.data, f.at), f.width, f.height, f.time, [f.data]));
 
   const quiet = new Int16Array(960);
   function utter(data) {

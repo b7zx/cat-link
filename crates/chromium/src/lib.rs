@@ -1,15 +1,19 @@
 //! Runs Cat Link's page in the Chromium that's installed on this PC, in its own window and with an empty profile.
 //! Everything goes through a pipe only the two programs have, so no port is open for others to find.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 
+mod feed;
 mod os;
 
+pub use feed::Feed;
+pub use os::find;
+
+use feed::Door;
 use serde_json::{Value, json};
 use std::{
-    env, fmt,
+    fmt,
     io::{self, BufRead, BufReader, PipeReader, PipeWriter, Write},
     net::{TcpStream, ToSocketAddrs},
-    path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex,
@@ -22,9 +26,7 @@ use std::{
 const HOST: &str = "https://catlink.invalid/";
 const ORIGIN: &str = "https://catlink.invalid";
 const VDO: &str = "https://vdo.ninja/";
-const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; frame-src https://vdo.ninja; base-uri 'none'; form-action 'none'";
-const NAMES: &[&str] =
-    &["chromium-browser", "chromium", "google-chrome-stable", "google-chrome", "brave-browser", "microsoft-edge-stable", "vivaldi-stable"];
+const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; frame-src https://vdo.ninja; base-uri 'none'; form-action 'none'; connect-src ";
 const SWITCHES: &[&str] = &[
     "--remote-debugging-pipe",
     "--no-first-run",
@@ -37,8 +39,11 @@ const SWITCHES: &[&str] = &[
     "--disable-backgrounding-occluded-windows",
     "--disable-renderer-backgrounding",
     "--disable-background-timer-throttling",
-    "--disable-features=WebRtcHideLocalIpsWithMdns,Translate",
+    "--disable-features=WebRtcHideLocalIpsWithMdns,Translate,CalculateNativeWinOcclusion,LocalNetworkAccessChecksWebSockets",
 ];
+
+/// How the original sends: no added delay, and quick to use the room there is.
+const SENDING: &str = "--force-fieldtrials=WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/WebRTC-VideoRateControl/alr_probing:true,pacing_factor:2.5/WebRTC-Bwe-ProbingConfiguration/alr_interval:2s,skip_if_est_larger_than_fraction_of_max:2.0/WebRTC-AlrDetectorParameters/bw_usage:1.5/WebRTC-Bwe-TrendlineEstimatorSettings/sort:true,cap:true/";
 
 #[derive(Debug, PartialEq)]
 pub enum Event {
@@ -72,11 +77,8 @@ pub struct Options {
     pub hidden: bool,
     /// Tell what the keyboard and mouse do in the window.
     pub hands: bool,
-}
-
-pub fn find() -> Option<PathBuf> {
-    let folders: Vec<PathBuf> = env::split_paths(&env::var_os("PATH")?).collect();
-    NAMES.iter().flat_map(|n| folders.iter().map(move |f| f.join(n))).find(|p| p.is_file())
+    /// For sending a picture. See `Browser::feed`.
+    pub sends: bool,
 }
 
 /// Whether this network keeps VDO.Ninja's usual server out of reach, so its other one is needed.
@@ -86,7 +88,7 @@ pub fn needs_fallback() -> bool {
 }
 
 /// The usual kind of base64, which the browser wants.
-fn base64(bytes: &[u8]) -> String {
+pub fn base64(bytes: &[u8]) -> String {
     let mut text = catlink_core::codec::to64(bytes).replace('-', "+").replace('_', "/");
     text.extend(std::iter::repeat_n('=', (4 - text.len() % 4) % 4));
     text
@@ -123,6 +125,7 @@ pub struct Browser {
     wire: Arc<Mutex<Wire>>,
     shared: Arc<Shared>,
     child: Child,
+    door: Option<Door>,
     _profile: os::Folder,
 }
 
@@ -134,26 +137,43 @@ impl Browser {
         let (our_in, their_out) = io::pipe().map_err(Error::Start)?;
         let mut command = Command::new(program);
         command.args(SWITCHES).arg(format!("--user-data-dir={}", profile.0.display()));
+        let door = options.sends.then(|| Door::open(ORIGIN)).transpose().map_err(Error::Start)?;
+        if options.sends {
+            command.arg(SENDING);
+        }
         if options.hidden {
             command.arg("--headless=new");
         }
         command.arg("--app=data:text/html,<title>Cat Link</title>").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        os::pass(&mut command, their_in.into(), their_out.into());
+        #[cfg_attr(unix, allow(clippy::let_unit_value))]
+        let passed = os::pass(&mut command, their_in, their_out).map_err(Error::Start)?;
         let child = command.spawn().map_err(Error::Start)?;
-        // Holds our copies of the browser's pipe ends, which would hide that it closed.
-        drop(command);
+        // Our copies of the browser's pipe ends would hide that it closed.
+        drop((command, passed));
 
         let wire = Arc::new(Mutex::new(Wire { pipe: our_out, id: 0 }));
         let shared = Arc::new(Shared::default());
         let (tell, events) = mpsc::channel();
-        let reader = Reader { wire: wire.clone(), shared: shared.clone(), tell, page: Vec::new(), shimmed: None, hands: options.hands };
+        let mut shim = include_str!("shim.js").to_owned();
+        if options.hands {
+            shim.push_str(include_str!("hands.js"));
+        }
+        let mut policy = POLICY.to_owned();
+        match &door {
+            Some(door) => {
+                policy.push_str(&format!("ws://127.0.0.1:{}", door.port));
+                shim.push_str(&format!("({})(\"ws://127.0.0.1:{}/{}\");", include_str!("feed.js").trim(), door.port, door.token));
+            }
+            None => policy.push_str("'none'"),
+        }
+        let reader = Reader { wire: wire.clone(), shared: shared.clone(), tell, page: Vec::new(), shimmed: None, shim, policy };
         thread::Builder::new().name("browser".into()).spawn(move || reader.run(our_in)).map_err(Error::Start)?;
         {
             let mut wire = wire.lock().unwrap();
             wire.send("", "Browser.setDownloadBehavior", json!({ "behavior": "deny" }));
             wire.send("", "Target.setAutoAttach", attach());
         }
-        Ok((Self { wire, shared, child, _profile: profile }, events))
+        Ok((Self { wire, shared, child, door, _profile: profile }, events))
     }
 
     /// Text for the page. Only after `Event::Ready`.
@@ -174,6 +194,12 @@ impl Browser {
 
     pub fn full(&self, on: bool) {
         self.evaluate(&format!("catlinkHands.full({on})"), true);
+    }
+
+    /// Where frames go. The page starts taking them once it was told to share. Only with `Options::sends`.
+    pub fn feed(&self) -> Option<Feed> {
+        self.run("catlinkFeed()");
+        Some(self.door.as_ref()?.feed.clone())
     }
 
     fn evaluate(&self, script: &str, clicked: bool) {
@@ -215,7 +241,9 @@ struct Reader {
     page: Vec<i64>,
     /// The page may only load once this command is answered, or it could start without the shim.
     shimmed: Option<u64>,
-    hands: bool,
+    /// Runs before anything of the page does.
+    shim: String,
+    policy: String,
 }
 
 impl Reader {
@@ -285,9 +313,7 @@ impl Reader {
                 *self.shared.main.lock().unwrap() = session.to_owned();
                 self.send(session, "Runtime.addBinding", json!({ "name": "catlinkSend" }));
                 self.send(session, "Runtime.enable", json!({}));
-                self.shimmed = Some(
-                    self.prepare(session, &[include_str!("shim.js"), if self.hands { include_str!("hands.js") } else { "" }].concat()),
-                );
+                self.shimmed = Some(self.prepare(session, &self.shim));
             }
             // The page never opens windows, so this is somebody else's.
             "page" => {
@@ -325,7 +351,8 @@ impl Reader {
         };
         if let Some((kind, body)) = file {
             let header = |name: &str, value: &str| json!({ "name": name, "value": value });
-            let headers = [header("Content-Type", kind), header("Cache-Control", "no-store"), header("Content-Security-Policy", POLICY)];
+            let headers =
+                [header("Content-Type", kind), header("Cache-Control", "no-store"), header("Content-Security-Policy", &self.policy)];
             self.send(
                 session,
                 "Fetch.fulfillRequest",

@@ -1,4 +1,4 @@
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn main() {
     use catlink::{play, practice::Practice};
     use catlink_chromium::{Options, needs_fallback};
@@ -8,6 +8,10 @@ fn main() {
     let began = Instant::now();
     let log = move |text: &str| println!("{:>7.2} s  {text}", began.elapsed().as_secs_f64());
     let mode = std::env::args().nth(1).unwrap_or_default();
+    #[cfg(windows)]
+    if matches!(mode.as_str(), "" | "share") {
+        return catlink::share::run();
+    }
     let (invite, practice) = match mode.as_str() {
         "practice" => (Invite::create(), true),
         "join" => {
@@ -28,6 +32,8 @@ fn main() {
             (Invite::new(&id, &password), false)
         }
         _ => {
+            #[cfg(windows)]
+            eprintln!("cat-link share [LINES] [FPS]   share a program, for example with 1080 60");
             eprintln!("cat-link practice   try out playing with a drawn picture\ncat-link join NAME   join a friend, who sees that name");
             exit(2);
         }
@@ -60,7 +66,7 @@ fn main() {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn main() {
     eprintln!("The Rust version doesn't run on this system yet.");
 }

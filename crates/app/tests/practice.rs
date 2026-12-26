@@ -36,7 +36,7 @@ fn input_in_the_window_reaches_the_host() {
         "Test",
         invite,
         fallback,
-        Options { hidden: true, hands: true },
+        Options { hidden: true, ..Options::default() },
         |t| println!("{:>6} ms  {t}", began.elapsed().as_millis()),
         |browser, way| {
             assert!(began.elapsed() < Duration::from_secs(15), "stuck at step {at}, {way:?}");

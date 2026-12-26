@@ -1,18 +1,23 @@
 #![cfg(target_os = "linux")]
 //! Needs an installed Chromium. The second test also needs the internet: `cargo test -- --ignored`
 
-use catlink_chromium::{Browser, Event, Options};
+use catlink_chromium::{Browser, Event, Feed, Options};
 use catlink_core::{
     invite::Invite,
     link::{Greeting, Link},
     session::{Event as Out, Pilot, Pointer, Quality, Session, Stage},
 };
 use std::{
-    sync::mpsc::Receiver,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::Relaxed},
+        mpsc::Receiver,
+    },
+    thread,
     time::{Duration, Instant},
 };
 
-const HIDDEN: Options = Options { hidden: true, hands: false };
+const HIDDEN: Options = Options { hidden: true, hands: false, sends: false };
 
 fn ready(events: &Receiver<Event>) {
     assert_eq!(events.recv_timeout(Duration::from_secs(20)), Ok(Event::Ready));
@@ -29,6 +34,35 @@ fn the_page_loads_talks_and_closes() {
     assert_eq!(events.recv_timeout(Duration::from_secs(5)), Ok(Event::Said("refused".into())));
     drop(browser);
     assert_eq!(events.recv_timeout(Duration::from_secs(5)), Ok(Event::Closed));
+}
+
+/// How fast frames get from here into a `VideoFrame` in the page.
+#[test]
+fn frames_get_to_the_page_fast_enough() {
+    let (browser, events) = Browser::open(Options { sends: true, ..HIDDEN }).unwrap();
+    ready(&events);
+    browser.run("let n = 0; chrome.webview.addEventListener('frame', f => { const v = new VideoFrame(new Uint8Array(f.data, f.at), { format: 'NV12', codedWidth: f.width, codedHeight: f.height, timestamp: f.time, transfer: [f.data] }); chrome.webview.postMessage([++n, v.codedWidth, v.codedHeight, v.timestamp].join(' ')); v.close(); })");
+    let feed = browser.feed().unwrap();
+    assert_eq!(events.recv_timeout(Duration::from_secs(5)), Ok(Event::Said("room".into())));
+    let picture = vec![90; 1920 * 1080 * 3 / 2];
+    let (mut took, count) = (Vec::new(), 120);
+    for n in 1..=count {
+        let began = Instant::now();
+        while !feed.frame(1920, 1080, f64::from(n), &picture) {
+            assert!(began.elapsed() < Duration::from_secs(2), "stuck at frame {n}");
+            thread::sleep(Duration::from_micros(200));
+        }
+        loop {
+            match events.recv_timeout(Duration::from_secs(2)) {
+                Ok(Event::Said(text)) if text.starts_with("note") => {}
+                other => break assert_eq!(other, Ok(Event::Said(format!("{n} 1920 1080 {n}")))),
+            }
+        }
+        took.push(began.elapsed());
+    }
+    took.sort();
+    println!("1080p there and back: median {:?}, slowest {:?}", took[took.len() / 2], took.last().unwrap());
+    assert!(took[took.len() / 2] < Duration::from_millis(16), "{:?}", took[took.len() / 2]);
 }
 
 #[derive(Default)]
@@ -60,11 +94,42 @@ fn it_works_through_the_fallback_server_too() {
     meet("\tproxy");
 }
 
+/// A picture that moves until this is dropped.
+struct Moving(Arc<AtomicBool>);
+
+impl Moving {
+    fn start(feed: Feed) -> Self {
+        let over = Arc::new(AtomicBool::new(false));
+        let (stop, began) = (over.clone(), Instant::now());
+        thread::spawn(move || {
+            let size: (usize, usize) = (1280, 720);
+            let mut data = vec![128; size.0 * size.1 * 3 / 2];
+            for n in 0.. {
+                if stop.load(Relaxed) {
+                    return;
+                }
+                for (y, row) in data.chunks_exact_mut(size.0).take(size.1).enumerate() {
+                    row.fill(40 + ((y + n * 4) % 180) as u8);
+                }
+                feed.frame(size.0 as u32, size.1 as u32, began.elapsed().as_micros() as f64, &data);
+                thread::sleep(Duration::from_millis(33));
+            }
+        });
+        Self(over)
+    }
+}
+
+impl Drop for Moving {
+    fn drop(&mut self) {
+        self.0.store(true, Relaxed);
+    }
+}
+
 fn meet(more: &str) {
     let began = Instant::now();
     let note = |what: &str| println!("{:>6} ms  {what}", began.elapsed().as_millis());
     let invite = Invite::create();
-    let (host, host_events) = Browser::open(HIDDEN).unwrap();
+    let (host, host_events) = Browser::open(Options { sends: true, ..HIDDEN }).unwrap();
     let (friend, friend_events) = Browser::open(HIDDEN).unwrap();
     ready(&host_events);
     ready(&friend_events);
@@ -72,7 +137,7 @@ fn meet(more: &str) {
 
     let mut session = Session::new(Keys::default());
     session.start(invite.clone(), false, Quality { kbps: 20_000, width: 1280, height: 720, fps: 30 });
-    host.run(include_str!("picture.js"));
+    let mut picture = None;
 
     let hello = Greeting::new(&invite, "Zoë", None);
     let (mut link, mut peer, mut greeted, mut visiting): (Option<Link>, Option<String>, Option<Instant>, bool) = (None, None, None, false);
@@ -86,7 +151,10 @@ fn meet(more: &str) {
         }
         for out in session.events() {
             match out {
-                Out::Page(text) if text.starts_with("share\t") => host.tell(&format!("{text}{more}")),
+                Out::Page(text) if text.starts_with("share\t") => {
+                    host.tell(&format!("{text}{more}"));
+                    picture = Some(Moving::start(host.feed().unwrap()));
+                }
                 Out::Page(text) => host.tell(&text),
                 Out::Asked(name) => {
                     note("the host is asked");
@@ -151,9 +219,10 @@ fn meet(more: &str) {
         }
         if session.pilot.0 == ["KeyW true", "KeyW false"] {
             note("the key arrived");
+            assert!(picture.is_some());
             return;
         }
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     panic!(
         "not finished: stage {:?}, peer {}, link {}, line {line:?}, shown {}",

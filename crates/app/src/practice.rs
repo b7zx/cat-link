@@ -107,7 +107,7 @@ pub struct Practice {
 
 impl Practice {
     pub fn start(invite: Invite, fallback: bool) -> Result<Self, Error> {
-        let (browser, events) = Browser::open(Options { hidden: true, hands: false })?;
+        let (browser, events) = Browser::open(Options { hidden: true, ..Options::default() })?;
         let seen = Arc::new(Mutex::new(Vec::new()));
         let over = Arc::new(AtomicBool::new(false));
         let (board, stop) = (Board { seen: seen.clone(), ..Board::default() }, over.clone());

@@ -15,6 +15,8 @@ path = "src/main.rs"
 [dependencies]
 catlink-core = { path = "../core" }
 
-[target.'cfg(target_os = "linux")'.dependencies]
 catlink-chromium = { path = "../chromium" }
 serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+catlink-windows = { path = "../windows" }
