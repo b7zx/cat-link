@@ -27,6 +27,9 @@ fn how_long_the_friends_side_takes() {
         |browser, way| {
             if way == Way::In {
                 browser.run(include_str!("latency.js"));
+                if std::env::var_os("CATLINK_OVERLAY").is_some() {
+                    browser.run("document.getElementById('numbers').hidden = false");
+                }
             }
         },
     );

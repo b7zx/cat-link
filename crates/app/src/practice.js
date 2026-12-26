@@ -37,7 +37,7 @@
       "Mouse: " + (state.captured ? "captured, moved " + state.sx + ", " + state.sy : "pointing"),
       "M switches the mouse between pointing and captured, like a shooter does",
       "N makes the picture hard to send, like a game in motion",
-      "Ctrl+Shift+F9 releases your mouse and keyboard"
+      "Ctrl+Shift+F9 releases your mouse and keyboard, Ctrl+Shift+F10 shows numbers"
     ];
     rows.forEach((r, i) => pen.fillText(r, 48, 130 + i * 40));
 

@@ -27,6 +27,13 @@ iframe { position: fixed; left: 0; top: 0; width: 320px; height: 180px; border: 
 @keyframes gone { to { opacity: 0; } }
 @keyframes in { from { opacity: 0; translate: 0 20px; } }
 @keyframes out { to { translate: 0 8px; } }
+#numbers {
+  position: fixed; left: 12px; top: 12px; display: grid; grid-template-columns: auto auto; gap: 0 16px; margin: 0; padding: 8px 12px;
+  border-radius: 8px; background: rgb(0 0 0 / .72); font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none;
+}
+#numbers:empty { display: none; }
+#numbers dt { color: #bdbdbd; }
+#numbers dd { margin: 0; text-align: right; }
 #words { min-width: 0; margin-right: auto; }
 #head { display: block; font: 700 36px/1.1 Barlow, "Segoe UI", sans-serif; text-wrap: balance; }
 #detail { display: block; margin-top: 4px; color: #bdbdbd; text-wrap: pretty; }
@@ -48,6 +55,7 @@ iframe { position: fixed; left: 0; top: 0; width: 320px; height: 180px; border: 
 <div id="cover"></div>
 <video id="picture" muted playsinline disableremoteplayback disablepictureinpicture hidden></video>
 <audio id="sound"></audio>
+<dl id="numbers" hidden></dl>
 <div id="bar" hidden>
   <div id="words"><span id="head"></span><span id="detail"></span></div>
   <dl id="facts"><div><dt>Delay</dt><dd></dd></div><div><dt>Picture</dt><dd></dd></div><div><dt>Connection</dt><dd></dd></div></dl>

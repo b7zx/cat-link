@@ -248,24 +248,11 @@ impl Visit {
                 self.update();
             }
             ["stats", ..] => {
+                let lost = self.count("lost");
                 self.stats = parts[1..].iter().filter_map(|p| p.split_once('=')).map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
+                self.numbers(lost);
                 if self.now() - self.told >= 4500.0 {
                     self.told = self.now();
-                    let part = |k: &str| self.stats.get(k).map_or("?", |v| v.as_str());
-                    let text = format!(
-                        "video: {} {} fps, dropped {}, {} kb/s, {} ms inside of which decoding {}, ping {}, lost {}, {}, {}",
-                        part("size"),
-                        part("fps"),
-                        part("dropped"),
-                        part("kbps"),
-                        part("inside"),
-                        part("cost"),
-                        self.ping,
-                        part("lost"),
-                        part("codec"),
-                        part("coder"),
-                    );
-                    self.log(text);
                     self.say(&format!("far {}", codec::to64(&message.as_bytes()["stats\t".len()..])));
                 }
                 if matches!(self.scene, "free" | "aside" | "away") {
@@ -476,7 +463,7 @@ impl Visit {
             "watching" => ("You\u{2019}re watching", "Your friend is playing right now.", moved, if moved { &*plain } else { "" }),
             "free" => ("Mouse and keyboard released", "The game keeps running on your friend\u{2019}s PC.", true, &*keep),
             "aside" => ("Click the picture to keep playing", "The game keeps running on your friend\u{2019}s PC.", true, &*keep),
-            _ => ("You have the controls", "Ctrl+Shift+F9 releases your mouse and keyboard.", false, ""),
+            _ => ("You have the controls", "Ctrl+Shift+F9 releases your mouse and keyboard, Ctrl+Shift+F10 shows numbers.", false, ""),
         };
         let stat = |key: &str| self.stats.get(key).map_or("", |s| s.as_str());
         let ping = match (facts, self.ping) {
@@ -488,6 +475,47 @@ impl Visit {
         let fps = stat("fps").parse::<f64>().unwrap_or(0.0).round();
         let route = if stat("way") == "relay" { "Relayed" } else { "Direct" };
         self.page(format!("show\t{head}\t{detail}\t{ping}\t{lines}{fps} fps\t{route}\t{actions}"));
+    }
+
+    fn count(&self, key: &str) -> f64 {
+        self.stats.get(key).and_then(|v| v.parse().ok()).unwrap_or(0.0)
+    }
+
+    /// Once a second, for the log and for the overlay. `lost` is how many packets were missing before.
+    fn numbers(&mut self, lost: f64) {
+        let part = |k: &str| self.stats.get(k).map_or("?", |v| v.as_str());
+        let lost = (self.count("lost") - lost).max(0.0);
+        let (inside, cost) = (self.count("inside"), self.count("cost"));
+        let (coming, screen) = ((inside - cost).max(0.0), (self.count("screen") - cost).max(0.0));
+        let text = format!(
+            "video: {} {} fps, longest pause {} ms, dropped {}, frozen {}, {} kb/s, ping {}, arriving {coming:.1} ms, decoding {cost} ms, \
+             to the screen {screen:.1} ms, lost {lost}, {} {}, {}",
+            part("size"),
+            part("fps"),
+            part("pause"),
+            part("dropped"),
+            part("freezes"),
+            part("kbps"),
+            self.ping,
+            part("codec"),
+            part("coder"),
+            part("way"),
+        );
+        let rows = [
+            ("Frame rate", format!("{} fps", part("fps"))),
+            ("Longest pause", format!("{} ms", part("pause"))),
+            ("Ping", if self.ping == 0 { "\u{2013}".into() } else { format!("{} ms", self.ping) }),
+            ("Arriving", format!("{coming:.1} ms")),
+            ("Decoding", format!("{cost:.1} ms")),
+            ("To the screen", format!("{screen:.1} ms")),
+            ("Bitrate", format!("{:.1} Mbit/s", self.count("kbps") / 1000.0)),
+            ("Lost packets", format!("{lost}")),
+            ("Picture", format!("{} {}", part("size"), part("codec"))),
+            ("Connection", if part("way") == "relay" { "Relayed" } else { "Direct" }.into()),
+        ];
+        let rows: String = rows.iter().map(|(name, value)| format!("\t{name}\t{value}")).collect();
+        self.log(text);
+        self.page(format!("numbers{rows}"));
     }
 
     fn act(&mut self, what: &str) {
@@ -755,6 +783,22 @@ mod tests {
         assert_eq!(t.friend.screen, None);
         t.friend.from_page("screen\t165");
         assert_eq!(t.friend.screen, Some(165));
+    }
+
+    #[test]
+    fn numbers_for_the_log_and_the_overlay() {
+        let mut t = Table::playing();
+        t.friend.from_page("stats\tlost=10\tfps=60");
+        t.friend.events();
+        t.friend.from_page(
+            "stats\tsize=1920x1080\tfps=60\tkbps=24800\tinside=17.5\tcost=3.5\tscreen=12.5\tpause=21\tlost=12\tcodec=AV1\tway=relay",
+        );
+        let events = t.friend.events();
+        let page = events.iter().find_map(|e| if let Event::Page(p) = e { p.strip_prefix("numbers\t") } else { None }).unwrap();
+        for row in ["Arriving\t14.0 ms", "To the screen\t9.0 ms", "Bitrate\t24.8 Mbit/s", "Lost packets\t2\t", "Connection\tRelayed"] {
+            assert!(page.contains(row), "{row} in {page}");
+        }
+        assert!(events.iter().any(|e| matches!(e, Event::Log(t) if t.starts_with("video: 1920x1080 60 fps, longest pause 21 ms"))));
     }
 
     #[test]

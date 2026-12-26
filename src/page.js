@@ -266,6 +266,22 @@
 
   const candidate = c => c ? c.candidateType + "/" + (c.relayProtocol || c.protocol) + (String(c.address || c.ip || "").includes(":") ? "/v6" : "") : "none";
 
+  // How long pictures take from arriving to the screen, by the browser's own estimate, and the longest time between two.
+  let paths = [], pause = 0, before = 0;
+  function watch(now, m) {
+    if (m.receiveTime) paths.push(m.expectedDisplayTime - m.receiveTime);
+    if (before) pause = Math.max(pause, m.presentationTime - before);
+    before = m.presentationTime;
+    picture.requestVideoFrameCallback(watch);
+  }
+  picture.requestVideoFrameCallback(watch);
+  function shown() {
+    const all = paths.sort((a, b) => a - b), facts = { screen: all.length ? all[all.length >> 1].toFixed(1) : 0, pause: pause.toFixed(0) };
+    paths = [];
+    pause = 0;
+    return facts;
+  }
+
   async function stats() {
     const now = line;
     if (!now) return;
@@ -294,7 +310,7 @@
     else tell("stats", ...pairs({
       ...common, fps: per("framesDecoded").toFixed(0), arrived: per("framesReceived").toFixed(0), dropped: per("framesDropped").toFixed(0), kbps: (per("bytesReceived") * 8 / 1000).toFixed(0), cost: each("totalDecodeTime", "framesDecoded").toFixed(1),
       waits: each("jitterBufferDelay", "jitterBufferEmittedCount").toFixed(1), inside: each("totalProcessingDelay", "framesDecoded").toFixed(1), whole: got.keyFramesDecoded || 0, asked: got.pliCount || 0, lost: got.packetsLost || 0, again: got.nackCount || 0,
-      freezes: got.freezeCount || 0, coder: got.decoderImplementation || "", card: got.powerEfficientDecoder ? 1 : 0, voice: Math.round(late), gaps: voice.concealmentEvents || 0, loud: (voice.audioLevel || 0).toFixed(3)
+      freezes: got.freezeCount || 0, coder: got.decoderImplementation || "", card: got.powerEfficientDecoder ? 1 : 0, voice: Math.round(late), gaps: voice.concealmentEvents || 0, loud: (voice.audioLevel || 0).toFixed(3), ...shown()
     }));
   }
 
@@ -508,7 +524,7 @@
     },
     visit(id, password, ...more) { meet("visit", ["view=" + id, "password=" + password, "novideo", "noaudio", "nocontrols", "transparent", "lowlatency", ...more]); },
     limit(kbps) { most = +kbps || 0; },
-    stop() { hangUp(); leave(); unshare(); picture.srcObject = sound.srcObject = null; picture.hidden = true; },
+    stop() { hangUp(); leave(); unshare(); $("numbers").replaceChildren(); before = 0; picture.srcObject = sound.srcObject = null; picture.hidden = true; },
     send(uuid, text) { ask({ sendData: { catlink: text }, type: want ? "pcs" : "rpcs", UUID: uuid }); },
     kick(uuid) { setTimeout(ask, 400, { catlink: "kick", uuid }); },
     line(id) { later(() => offer(+id)); },
@@ -516,6 +532,14 @@
     signal(text) { const m = JSON.parse(text); later(() => hear(m)); },
     stats() { stats().catch(() => { }); },
     look: sketch, show, hide,
+    overlay() { $("numbers").hidden = !$("numbers").hidden; },
+    numbers(...parts) {
+      $("numbers").replaceChildren(...parts.map((text, i) => {
+        const e = document.createElement(i % 2 ? "dd" : "dt");
+        e.textContent = text;
+        return e;
+      }));
+    },
     hover(x, y) { hover(+x, +y); },
     press(x, y, down) { press(+x, +y, down === "1"); }
   };

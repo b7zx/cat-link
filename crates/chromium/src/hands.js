@@ -81,6 +81,11 @@
 
   function key(e, down) {
     stop(e);
+    // Hosts never pass this one on, so no game misses it.
+    if (e.code === "F10" && e.ctrlKey && e.shiftKey) {
+      if (down && !e.repeat) catlinkHear("overlay");
+      return;
+    }
     if (on) tell("key", e.code, down ? 1 : 0);
     else if (down && !e.repeat && e.code === "Enter") tell("do", "keep");
     else if (down && !e.repeat && e.code === "F11") tell("do", "size");

@@ -1,5 +1,6 @@
 //! Shares a program on Windows, for now with a text menu.
 
+use crate::log::Log;
 use catlink_chromium::{self as chromium, Browser, Feed, Options, needs_fallback};
 use catlink_core::{
     codec,
@@ -15,18 +16,14 @@ use catlink_windows::{
     targets::{self, Target, Verdict},
 };
 use std::{
-    env,
-    fs::File,
-    io::{self, Write},
+    env, io,
     sync::{
-        Arc, Mutex,
+        Arc,
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
     thread,
     time::{Duration, Instant},
 };
-
-const LOG: &str = "cat-link-log.txt";
 
 /// Everything except what the browser says.
 #[derive(Clone)]
@@ -38,32 +35,13 @@ enum Said {
     SoundLog(String),
 }
 
-/// Writes what happens to a file that can be sent along when something's wrong. Never the invite.
-#[derive(Clone)]
-struct Log(Arc<Mutex<Option<File>>>, Instant);
-
-impl Log {
-    fn open() -> Self {
-        Self(Arc::new(Mutex::new(File::create(LOG).ok())), Instant::now())
-    }
-
-    fn write(&self, text: &str) {
-        if let Some(file) = self.0.lock().unwrap().as_mut() {
-            let _ = writeln!(file, "{:>8.2}  {}", self.1.elapsed().as_secs_f64(), codec::clean(text, 600));
-        }
-    }
-
-    /// Also shows it.
-    fn say(&self, text: &str) {
-        println!("{text}");
-        self.write(text);
-    }
-}
-
 pub fn run() {
     let log = Log::open();
     if let Err(why) = share(&log) {
         log.say(&why);
+    }
+    if let Some(path) = log.path() {
+        println!("\nThe log is in {}", path.display());
     }
     println!("\nPress Enter to close.");
     let _ = io::stdin().read_line(&mut String::new());

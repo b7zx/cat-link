@@ -31,6 +31,7 @@ fn input_in_the_window_reaches_the_host() {
         ("KeyA down", key("down", "KeyA")),
         ("let go", ["ControlLeft", "ShiftLeft", "F9"].map(|c| key("down", c)).concat()),
     ];
+    let overlay = std::cell::Cell::new(false);
     let (mut at, mut tried, began) = (0, None::<Instant>, Instant::now());
     let way = play::run(
         "Test",
@@ -38,7 +39,10 @@ fn input_in_the_window_reaches_the_host() {
         fallback,
         Options { hidden: true, ..Options::default() },
         play::USUAL_KBPS,
-        |t| println!("{:>6} ms  {t}", began.elapsed().as_millis()),
+        |t| {
+            println!("{:>6} ms  {t}", began.elapsed().as_millis());
+            overlay.set(overlay.get() || t.contains("overlay true") && t.contains(" fps") && t.contains("Mbit/s"));
+        },
         |browser, way| {
             assert!(began.elapsed() < Duration::from_secs(15), "stuck at step {at}, {way:?}");
             if way != Way::In {
@@ -52,7 +56,15 @@ fn input_in_the_window_reaches_the_host() {
             // Input only counts once the picture is there, so the first step may need more tries.
             if tried.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
                 tried = Some(Instant::now());
-                browser.run(steps.get(at).map_or("chrome.webview.postMessage('do\\tleave')", |s| &s.1));
+                browser.run(match steps.get(at) {
+                    Some(step) => &step.1,
+                    None if overlay.get() => "chrome.webview.postMessage('do\\tleave')",
+                    None => {
+                        "{ const n = document.getElementById('numbers');
+                        if (n.hidden) dispatchEvent(new KeyboardEvent('keydown', { code: 'F10', ctrlKey: true, shiftKey: true, cancelable: true }));
+                        chrome.webview.postMessage('note\\toverlay ' + n.checkVisibility() + ' ' + n.textContent); }"
+                    }
+                });
             }
         },
     );

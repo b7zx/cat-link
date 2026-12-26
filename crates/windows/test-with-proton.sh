@@ -24,7 +24,7 @@ done
 mkdir -p "$home/prefix/dosdevices"
 ln -sfn ../drive_c "$home/prefix/dosdevices/c:"
 ln -sfn / "$home/prefix/dosdevices/z:"
-CATLINK_TESTS=$(cargo test --no-run -p catlink-core -p catlink-chromium -p catlink-windows --lib --target x86_64-pc-windows-gnu 2>&1 |
+CATLINK_TESTS=$(cargo test --no-run -p catlink-core -p catlink-chromium -p catlink-windows -p cat-link --lib --target x86_64-pc-windows-gnu 2>&1 |
     tee /dev/stderr | sed -n 's/.*(\(target.*\.exe\))/\1/p')
 export CATLINK_TESTS CATLINK_WINE="$files/bin/wine" CATLINK_RESULT="$home/result"
 export PATH="$files/bin:$PATH" WINEPREFIX="$home/prefix" WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d" WINEDEBUG=-all

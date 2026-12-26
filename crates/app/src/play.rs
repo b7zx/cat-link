@@ -42,7 +42,10 @@ pub fn run(
             Ok(chromium::Event::Said(text)) if last_words.is_none() => visit.from_page(&text),
             Ok(chromium::Event::Said(text)) if text == "do\tleave" => return Ok(visit.way()),
             Ok(chromium::Event::Said(_)) | Err(RecvTimeoutError::Timeout) => {}
-            Ok(chromium::Event::Closed) | Err(RecvTimeoutError::Disconnected) => return Ok(visit.way()),
+            Ok(chromium::Event::Closed) | Err(RecvTimeoutError::Disconnected) => {
+                log("the window closed");
+                return Ok(visit.way());
+            }
         }
         wait = visit.tick();
         for event in visit.events() {

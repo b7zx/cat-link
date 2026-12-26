@@ -1,12 +1,10 @@
 #[cfg(any(target_os = "linux", windows))]
 fn main() {
-    use catlink::{play, practice::Practice};
+    use catlink::{log::Log, play, practice::Practice};
     use catlink_chromium::{Options, needs_fallback};
     use catlink_core::invite::{self, Invite};
-    use std::{process::exit, time::Instant};
+    use std::process::exit;
 
-    let began = Instant::now();
-    let log = move |text: &str| println!("{:>7.2} s  {text}", began.elapsed().as_secs_f64());
     let mode = std::env::args().nth(1).unwrap_or_default();
     #[cfg(windows)]
     if matches!(mode.as_str(), "" | "share") {
@@ -48,6 +46,11 @@ fn main() {
             _ => name = word,
         }
     }
+    let file = Log::open();
+    // The numbers come every second, which is too much to read along.
+    let log = |text: &str| if text.starts_with("video:") { file.write(text) } else { file.say(text) };
+    let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
+    file.write(&format!("start: {mode}, at most {most} kb/s, way to the screen {}, desktop {session}", screen.unwrap_or("usual")));
     let fallback = needs_fallback();
     if fallback {
         log("VDO.Ninja's usual server doesn't answer here, using its other one");
@@ -66,12 +69,15 @@ fn main() {
         }
         Ok(way)
     });
-    match way {
+    match &way {
         Ok(way) => log(&format!("finished: {way:?}")),
-        Err(e) => {
-            eprintln!("{e}");
-            exit(1);
-        }
+        Err(e) => log(&format!("failed: {e}")),
+    }
+    if let Some(path) = file.path() {
+        println!("The log is in {}", path.display());
+    }
+    if way.is_err() {
+        exit(1);
     }
 }
 
