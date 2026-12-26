@@ -3,7 +3,7 @@ fn main() {
     use catlink::{play, practice::Practice};
     use catlink_chromium::{Options, needs_fallback};
     use catlink_core::invite::{self, Invite};
-    use std::{io::Read, process::exit, time::Instant};
+    use std::{process::exit, time::Instant};
 
     let began = Instant::now();
     let log = move |text: &str| println!("{:>7.2} s  {text}", began.elapsed().as_secs_f64());
@@ -11,27 +11,35 @@ fn main() {
     let (invite, practice) = match mode.as_str() {
         "practice" => (Invite::create(), true),
         "join" => {
-            println!("Paste the invite, then press Ctrl+D:");
-            let mut text = String::new();
-            let _ = std::io::stdin().read_to_string(&mut text);
-            let Some((id, password)) = invite::read(&text) else {
+            println!("Paste the invite and press Enter:");
+            let (mut text, mut found) = (String::new(), None);
+            for line in std::io::stdin().lines().map_while(Result::ok) {
+                text.push_str(&line);
+                text.push('\n');
+                found = invite::read(&text);
+                if found.is_some() {
+                    break;
+                }
+            }
+            let Some((id, password)) = found else {
                 eprintln!("That isn't a whole invite. It has a Stream ID and a Password.");
                 exit(1);
             };
             (Invite::new(&id, &password), false)
         }
         _ => {
-            eprintln!("cat-link practice   try out playing with a drawn picture\ncat-link join       join a friend");
+            eprintln!("cat-link practice   try out playing with a drawn picture\ncat-link join NAME   join a friend, who sees that name");
             exit(2);
         }
     };
+    let name = std::env::args().nth(2).unwrap_or("Friend".into());
     let fallback = needs_fallback();
     if fallback {
         log("VDO.Ninja's usual server doesn't answer here, using its other one");
     }
     let host = practice.then(|| Practice::start(invite.clone(), fallback)).transpose();
     let way = host.and_then(|host| {
-        let way = play::run("Practice", invite, fallback, Options::default(), log, |_, _| {})?;
+        let way = play::run(&name, invite, fallback, Options::default(), log, |_, _| {})?;
         if let Some(host) = &host {
             let seen = host.seen.lock().unwrap();
             let count = |what: &str| seen.iter().filter(|s| s.starts_with(what)).count();

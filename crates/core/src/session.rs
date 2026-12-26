@@ -183,7 +183,7 @@ impl<P: Pilot> Session<P> {
     pub fn problem(&self) -> Option<&str> {
         self.problem.as_deref()
     }
-    /// Somebody tried to come in with version 2.
+    /// Somebody tried to come in with the old web page.
     pub fn old_friend(&self) -> bool {
         self.old_friend
     }
@@ -371,7 +371,7 @@ impl<P: Pilot> Session<P> {
         let Some(link) = self.links.get_mut(uuid) else {
             if !self.old_friend && self.invite.as_ref().is_some_and(|v| link::outdated(v, payload)) {
                 self.old_friend = true;
-                self.events.push(Event::Log("friend: came with version 2".into()));
+                self.events.push(Event::Log("friend: came with the old web page".into()));
                 self.changed();
             }
             return;

@@ -14,8 +14,8 @@ use hmac::Mac;
 const SLOW_MOST: usize = 60_000;
 const FAST_MOST: usize = 6_000;
 
-/// Version 2.3 and older spoke 2. This version doesn't talk to them.
-const SPEAKS: u8 = 3;
+/// The same as version 2.3, so both can play together.
+const SPEAKS: u8 = 2;
 
 struct Pipe {
     aes: Aes256,
@@ -89,14 +89,14 @@ impl Greeting {
         let nonce = to64(&codec::random::<32>());
         let who = to64(name.as_bytes());
         let proof = resume_key.map_or("-".into(), |k| to64(&sign(k, &format!("resume\n{nonce}"))));
-        let tag = sign(&invite.key, &hello(SPEAKS, invite, &nonce, &who, &proof, VERSION));
+        let tag = sign(&invite.key, &hello(invite, &nonce, &who, &proof, VERSION));
         let line = format!("h{SPEAKS} {nonce} {who} {proof} {VERSION} {}", to64(&tag));
         Self { nonce, line }
     }
 }
 
-fn hello(speaks: u8, v: &Invite, nonce: &str, who: &str, proof: &str, version: &str) -> String {
-    format!("friend {speaks}\n{}\n{nonce}\n{who}\n{proof}\n{version}", v.id)
+fn hello(v: &Invite, nonce: &str, who: &str, proof: &str, version: &str) -> String {
+    format!("friend {SPEAKS}\n{}\n{nonce}\n{who}\n{proof}\n{version}", v.id)
 }
 
 fn answer(v: &Invite, friend_nonce: &str, host_nonce: &str) -> String {
@@ -110,14 +110,14 @@ struct Hello<'a> {
     version: &'a str,
 }
 
-fn read_hello<'a>(v: &Invite, payload: &'a str, speaks: u8) -> Option<Hello<'a>> {
+fn read_hello<'a>(v: &Invite, payload: &'a str) -> Option<Hello<'a>> {
     if payload.len() > 700 {
         return None;
     }
     let parts: Vec<&str> = payload.split(' ').collect();
     let [kind, nonce, who, proof, version, tag] = parts[..] else { return None };
-    let fits = kind == format!("h{speaks}") && nonce.len() == 43 && who.len() <= 200 && version.len() <= 20;
-    (fits && signed(&v.key, &hello(speaks, v, nonce, who, proof, version), tag)).then_some(Hello { nonce, who, proof, version })
+    let fits = kind == format!("h{SPEAKS}") && nonce.len() == 43 && who.len() <= 200 && version.len() <= 20;
+    (fits && signed(&v.key, &hello(v, nonce, who, proof, version), tag)).then_some(Hello { nonce, who, proof, version })
 }
 
 /// Whether this is a greeting in the version we speak, real or not.
@@ -127,12 +127,14 @@ pub fn greets(payload: &str) -> bool {
 
 /// Whether this greeting comes from somebody with the invite.
 pub fn vouched(invite: &Invite, payload: &str) -> bool {
-    read_hello(invite, payload, SPEAKS).is_some()
+    read_hello(invite, payload).is_some()
 }
 
-/// Whether somebody with the invite is still on version 2.
-pub fn outdated(invite: &Invite, payload: &str) -> bool {
-    read_hello(invite, payload, 2).is_some()
+/// Whether somebody with the invite uses the web page from before version 2, which can't play any more.
+pub fn outdated(v: &Invite, payload: &str) -> bool {
+    let parts: Vec<&str> = payload.split(' ').collect();
+    let ["h", nonce, who, proof, tag] = parts[..] else { return false };
+    payload.len() <= 600 && signed(&v.key, &format!("friend\n{}\n{nonce}\n{who}\n{proof}", v.id), tag)
 }
 
 pub struct Link {
@@ -173,7 +175,7 @@ impl Link {
 
     /// The host's side. A repeated greeting is not a new link; check with `greeted_by` first.
     pub fn greet(v: &Invite, payload: &str, resume_key: Option<&[u8; 32]>) -> Option<Self> {
-        let hello = read_hello(v, payload, SPEAKS)?;
+        let hello = read_hello(v, payload)?;
         let mine = to64(&codec::random::<32>());
         let mut link = Self::new(v, hello.nonce, &mine, true);
         link.name = Some(codec::words(hello.who, 24)).filter(|n| !n.is_empty()).unwrap_or("Someone".into());
@@ -325,12 +327,23 @@ mod tests {
     }
 
     #[test]
-    fn version_2_is_recognized_but_not_let_in() {
+    fn it_speaks_the_language_of_2_3() {
         let v = invite();
-        let nonce = to64(&[1; 32]);
-        let tag = to64(&sign(&v.key, &hello(2, &v, &nonce, "Wm8", "-", "2.3.0")));
-        let line = format!("h2 {nonce} Wm8 - 2.3.0 {tag}");
-        assert!(outdated(&v, &line) && !vouched(&v, &line));
-        assert!(!outdated(&v, &Greeting::new(&v, "Zoë", None).line));
+        let mine = Greeting { nonce: FRIEND_NONCE.into(), line: String::new() };
+        let mut friend = Link::meet(&v, &mine, REPLY_2_3).unwrap();
+        assert_eq!(friend.seal("ready"), FRIEND_READY);
+        assert_eq!(friend.seal_fast("t 5 0"), FRIEND_FAST);
+        assert_eq!(friend.open(HOST_SAYS_IN).as_deref(), Some("in"));
+        assert_eq!(friend.open_fast(HOST_FAST).as_deref(), Some("a 0 0 -1 -1"));
+        assert_eq!((to64(&friend.resume_key).as_str(), friend.quit().as_str()), (RESUME_KEY, QUIT));
+        let host = Link::greet(&v, HELLO_2_3, None).unwrap();
+        assert_eq!((host.name.as_str(), host.version.as_str()), ("Zoë", "2.3.0"));
+    }
+
+    #[test]
+    fn the_old_web_page_is_recognized_but_not_let_in() {
+        let v = invite();
+        assert!(outdated(&v, OLD_PAGE) && !vouched(&v, OLD_PAGE));
+        assert!(!outdated(&v, HELLO_2_3) && vouched(&v, HELLO_2_3));
     }
 }
