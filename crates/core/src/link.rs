@@ -120,6 +120,11 @@ fn read_hello<'a>(v: &Invite, payload: &'a str, speaks: u8) -> Option<Hello<'a>>
     (fits && signed(&v.key, &hello(speaks, v, nonce, who, proof, version), tag)).then_some(Hello { nonce, who, proof, version })
 }
 
+/// Whether this is a greeting in the version we speak, real or not.
+pub fn greets(payload: &str) -> bool {
+    payload.split(' ').next() == Some(&format!("h{SPEAKS}"))
+}
+
 /// Whether this greeting comes from somebody with the invite.
 pub fn vouched(invite: &Invite, payload: &str) -> bool {
     read_hello(invite, payload, SPEAKS).is_some()
